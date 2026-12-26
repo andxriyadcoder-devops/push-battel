@@ -14,6 +14,13 @@ export interface PoseLandmarkerHandle {
   dispose: () => void;
 }
 
+function formatErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return String(err);
+}
+
 async function createWithDelegate(
   delegate: PoseRuntimeDelegate,
 ): Promise<PoseLandmarkerHandle> {
@@ -60,12 +67,23 @@ async function createWithDelegate(
 
 /**
  * Loads the MediaPipe Pose Landmarker locally in the browser.
- * Tries GPU acceleration first and cleanly falls back to CPU if WebGL/GPU initialization fails.
+ * Tries GPU acceleration first and falls back to CPU if WebGL/GPU initialization fails,
+ * preserving both error reasons if initialization fails completely.
  */
 export async function createPoseLandmarkerHandle(): Promise<PoseLandmarkerHandle> {
   try {
     return await createWithDelegate('GPU');
-  } catch {
-    return await createWithDelegate('CPU');
+  } catch (gpuError) {
+    const gpuMessage = formatErrorMessage(gpuError);
+    if (import.meta.env?.DEV) {
+      console.warn('[PushBattle AI] GPU PoseLandmarker init failed, retrying on CPU:', gpuMessage);
+    }
+
+    try {
+      return await createWithDelegate('CPU');
+    } catch (cpuError) {
+      const cpuMessage = formatErrorMessage(cpuError);
+      throw new Error(`GPU init failed (${gpuMessage}); CPU fallback failed (${cpuMessage}).`);
+    }
   }
 }

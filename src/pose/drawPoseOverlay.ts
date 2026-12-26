@@ -1,7 +1,7 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { POSE_LANDMARK_INDEX } from './types';
 
-const MIN_VISIBILITY = 0.45;
+const DEFAULT_MIN_VISIBILITY = 0.45;
 
 const PRIMARY_JOINT_INDICES = new Set<number>([
   POSE_LANDMARK_INDEX.LEFT_SHOULDER,
@@ -14,9 +14,15 @@ const PRIMARY_JOINT_INDICES = new Set<number>([
   POSE_LANDMARK_INDEX.RIGHT_HIP,
 ]);
 
-function isVisible(landmark: NormalizedLandmark | undefined): landmark is NormalizedLandmark {
+function isVisible(
+  landmark: NormalizedLandmark | undefined,
+  minVisibility: number,
+): landmark is NormalizedLandmark {
   if (!landmark) return false;
-  if (typeof landmark.visibility === 'number' && landmark.visibility < MIN_VISIBILITY) {
+  if (typeof landmark.visibility === 'number' && landmark.visibility < minVisibility) {
+    return false;
+  }
+  if (typeof landmark.presence === 'number' && landmark.presence < minVisibility) {
     return false;
   }
   return (
@@ -36,10 +42,25 @@ export function clearPoseOverlay(ctx: CanvasRenderingContext2D, width: number, h
   ctx.clearRect(0, 0, width, height);
 }
 
+const BODY_ALIGNMENT_EDGES = new Set<string>([
+  `${POSE_LANDMARK_INDEX.LEFT_SHOULDER}-${POSE_LANDMARK_INDEX.LEFT_HIP}`,
+  `${POSE_LANDMARK_INDEX.RIGHT_SHOULDER}-${POSE_LANDMARK_INDEX.RIGHT_HIP}`,
+  `${POSE_LANDMARK_INDEX.LEFT_HIP}-${POSE_LANDMARK_INDEX.LEFT_ANKLE}`,
+  `${POSE_LANDMARK_INDEX.RIGHT_HIP}-${POSE_LANDMARK_INDEX.RIGHT_ANKLE}`,
+  `${POSE_LANDMARK_INDEX.LEFT_HIP}-${POSE_LANDMARK_INDEX.LEFT_KNEE}`,
+  `${POSE_LANDMARK_INDEX.RIGHT_HIP}-${POSE_LANDMARK_INDEX.RIGHT_KNEE}`,
+  `${POSE_LANDMARK_INDEX.LEFT_KNEE}-${POSE_LANDMARK_INDEX.LEFT_ANKLE}`,
+  `${POSE_LANDMARK_INDEX.RIGHT_KNEE}-${POSE_LANDMARK_INDEX.RIGHT_ANKLE}`,
+]);
+
+function isAlignmentEdge(start: number, end: number): boolean {
+  return BODY_ALIGNMENT_EDGES.has(`${start}-${end}`) || BODY_ALIGNMENT_EDGES.has(`${end}-${start}`);
+}
+
 /**
  * Renders the detected skeleton overlay directly in video-frame pixel space.
- * Uses PushBattle AI's clean blue lines, crisp joint nodes, and subtle crimson
- * highlights on key upper-body joints relevant for future push-up tracking.
+ * Syncs landmark visibility with the configured threshold and highlights
+ * torso/leg alignment edges in crimson when misalignment is confirmed.
  */
 export function drawPoseOverlay(
   ctx: CanvasRenderingContext2D,
@@ -47,6 +68,8 @@ export function drawPoseOverlay(
   height: number,
   landmarks: NormalizedLandmark[],
   connections: Array<{ start: number; end: number }>,
+  isAligned: boolean | null = null,
+  minVisibility: number = DEFAULT_MIN_VISIBILITY,
 ): void {
   ctx.clearRect(0, 0, width, height);
   if (landmarks.length === 0 || width === 0 || height === 0) return;
@@ -64,7 +87,7 @@ export function drawPoseOverlay(
   for (const conn of connections) {
     const start = landmarks[conn.start];
     const end = landmarks[conn.end];
-    if (!isVisible(start) || !isVisible(end)) continue;
+    if (!isVisible(start, minVisibility) || !isVisible(end, minVisibility)) continue;
     ctx.moveTo(start.x * width, start.y * height);
     ctx.lineTo(end.x * width, end.y * height);
   }
@@ -75,18 +98,35 @@ export function drawPoseOverlay(
   ctx.lineWidth = 2.6 * scale;
   ctx.beginPath();
   for (const conn of connections) {
+    if (isAligned === false && isAlignmentEdge(conn.start, conn.end)) continue;
     const start = landmarks[conn.start];
     const end = landmarks[conn.end];
-    if (!isVisible(start) || !isVisible(end)) continue;
+    if (!isVisible(start, minVisibility) || !isVisible(end, minVisibility)) continue;
     ctx.moveTo(start.x * width, start.y * height);
     ctx.lineTo(end.x * width, end.y * height);
   }
   ctx.stroke();
 
-  // Joint landmark nodes
-  for (let i = 0; i < landmarks.length; i += 1) {
+  // Highlight misaligned torso/leg segments in muted crimson for quick visual debugging
+  if (isAligned === false) {
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 3 * scale;
+    ctx.beginPath();
+    for (const conn of connections) {
+      if (!isAlignmentEdge(conn.start, conn.end)) continue;
+      const start = landmarks[conn.start];
+      const end = landmarks[conn.end];
+      if (!isVisible(start, minVisibility) || !isVisible(end, minVisibility)) continue;
+      ctx.moveTo(start.x * width, start.y * height);
+      ctx.lineTo(end.x * width, end.y * height);
+    }
+    ctx.stroke();
+  }
+
+  // Joint landmark nodes (skip face landmarks 0..10 to keep overlay focused on body pose)
+  for (let i = POSE_LANDMARK_INDEX.LEFT_SHOULDER; i < landmarks.length; i += 1) {
     const point = landmarks[i];
-    if (!isVisible(point)) continue;
+    if (!isVisible(point, minVisibility)) continue;
 
     const x = point.x * width;
     const y = point.y * height;
