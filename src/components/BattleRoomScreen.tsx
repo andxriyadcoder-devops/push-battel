@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Copy, Loader2 } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Copy, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatRoomCode } from '../utils/roomCode';
 import { BrandMark } from './BrandMark';
@@ -6,6 +6,7 @@ import { BrandMark } from './BrandMark';
 interface BattleRoomScreenProps {
   roomCode: string;
   onBack: () => void;
+  onOpenCameraTest?: () => void;
 }
 
 function copyTextFallback(text: string): boolean {
@@ -26,7 +27,11 @@ function copyTextFallback(text: string): boolean {
   }
 }
 
-export function BattleRoomScreen({ roomCode, onBack }: BattleRoomScreenProps) {
+export function BattleRoomScreen({
+  roomCode,
+  onBack,
+  onOpenCameraTest,
+}: BattleRoomScreenProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const resetTimerRef = useRef<number | null>(null);
 
@@ -224,6 +229,20 @@ export function BattleRoomScreen({ roomCode, onBack }: BattleRoomScreenProps) {
             <p className="mt-3 text-center text-xs leading-relaxed text-slate-400/90">
               Preview only — live multiplayer is not connected yet, so another player cannot join this room.
             </p>
+
+            {/* Entry point to the local AI Camera & Pose Detection testing module */}
+            {onOpenCameraTest && (
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={onOpenCameraTest}
+                  className="inline-flex min-h-[44px] w-full max-w-[260px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-600/60 bg-slate-900/50 px-5 py-2.5 text-sm font-medium text-slate-200 transition-colors duration-150 hover:border-blue-400/60 hover:bg-slate-800/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1426] whitespace-nowrap shrink-0"
+                >
+                  <Camera aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-400" strokeWidth={2.1} />
+                  <span>Test Pose Camera</span>
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </main>

@@ -1,6 +1,6 @@
 {
   "name": "PushBattle AI",
   "description": "Challenge Yourself. Beat Your Friends. A competitive fitness gaming battle arena.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
