@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #050914;
+  --color-navy-900: #070d1a;
+  --color-navy-850: #0b1426;
+  --color-navy-800: #101c34;
+  --color-navy-700: #1a2b4c;
+
+  --color-battle-blue: #2563eb;
+  --color-battle-blue-bright: #3b82f6;
+  --color-battle-blue-deep: #1d4ed8;
+  --color-battle-red: #dc2626;
+  --color-battle-red-muted: #b91c1c;
+
+  --font-display: "Barlow Condensed", "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+  --font-bn: "Hind Siliguri", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-navy-900);
+    color: #f8fafc;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+    background-color: var(--color-navy-900);
+  }
+}
+
+/* Subtle esports broadcast grid texture — low opacity, zero visual noise */
+.pb-arena-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 42%, #000 18%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 42%, #000 18%, transparent 78%);
+}
+
+/* Subtle compositor-only entrance animations */
+@keyframes pb-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pb-media-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(1.018);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pb-rule-draw {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.pb-animate-fade-up {
+  animation: pb-fade-up 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pb-animate-delay-1 {
+  animation-delay: 80ms;
+}
+
+.pb-animate-delay-2 {
+  animation-delay: 160ms;
+}
+
+.pb-animate-delay-3 {
+  animation-delay: 240ms;
+}
+
+.pb-animate-media {
+  animation: pb-media-enter 0.85s cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+}
+
+.pb-animate-rule,
+.pb-animate-rule-center {
+  transform-origin: center;
+  animation: pb-rule-draw 0.6s cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+@media (min-width: 1024px) {
+  .pb-animate-rule {
+    transform-origin: left center;
+  }
+}
+
+/* Subtle sheen pass across primary CTA button on hover */
+.pb-btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.16) 48%,
+    transparent 76%
+  );
+  transform: translate3d(-115%, 0, 0);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.pb-btn-sheen:hover::after {
+  transform: translate3d(115%, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-animate-fade-up,
+  .pb-animate-media,
+  .pb-animate-rule,
+  .pb-animate-rule-center {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .pb-btn-sheen::after {
+    transition: none;
+  }
+}
