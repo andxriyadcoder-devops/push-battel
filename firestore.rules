@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global catch-all for every unspecified path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Strict ID validation (prevents ID poisoning and huge document keys)
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidDisplayName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 40;
+    }
+
+    // Room validation blueprint (Stage 1 creation: waiting status, maxPlayers == 2, host only)
+    function isValidRoomCreate(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'status',
+          'maxPlayers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'status',
+          'maxPlayers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.roomCode is string
+        && data.roomCode == roomCode
+        && isValidRoomCode(data.roomCode)
+        && data.hostUid is string
+        && data.hostUid == request.auth.uid
+        && isValidUid(data.hostUid)
+        && data.status is string
+        && data.status == 'waiting'
+        && data.maxPlayers is int
+        && data.maxPlayers == 2
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    // Player validation blueprint for Stage 1 host creation
+    function isValidHostPlayerCreate(data, playerUid) {
+      return data.keys().hasAll([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid == request.auth.uid
+        && isValidUid(data.uid)
+        && data.role is string
+        && data.role == 'host'
+        && isValidDisplayName(data.displayName)
+        && data.count is int
+        && data.count == 0
+        && data.ready is bool
+        && data.ready == false
+        && data.joinedAt == request.time
+        && data.lastSeenAt == request.time;
+    }
+
+    // Player validation blueprint for Stage 2 guest creation
+    function isValidGuestPlayerCreate(data, playerUid) {
+      return data.keys().hasAll([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid == request.auth.uid
+        && isValidUid(data.uid)
+        && data.role is string
+        && data.role == 'guest'
+        && isValidDisplayName(data.displayName)
+        && data.count is int
+        && data.count == 0
+        && data.ready is bool
+        && data.ready == false
+        && data.joinedAt == request.time
+        && data.lastSeenAt == request.time;
+    }
+
+    // Room update validation for claiming the single second (guest) slot atomically
+    function isValidRoomGuestClaim(data, prev) {
+      return prev.status == 'waiting'
+        && prev.maxPlayers == 2
+        && request.auth.uid != prev.hostUid
+        && (!('guestUid' in prev) || prev.guestUid == null)
+        && data.diff(prev).affectedKeys().hasOnly(['guestUid', 'updatedAt'])
+        && data.roomCode == prev.roomCode
+        && data.hostUid == prev.hostUid
+        && data.status == prev.status
+        && data.maxPlayers == prev.maxPlayers
+        && data.createdAt == prev.createdAt
+        && data.guestUid is string
+        && data.guestUid == request.auth.uid
+        && isValidUid(data.guestUid)
+        && data.updatedAt == request.time;
+    }
+
+    // Player validation blueprint for owner-scoped updates (keeps uid, role, joinedAt, count locked)
+    function isValidPlayerUpdate(data, prev, playerUid) {
+      return data.keys().hasAll([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'role',
+          'displayName',
+          'count',
+          'ready',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.uid == prev.uid
+        && data.uid == playerUid
+        && data.role == prev.role
+        && (data.role == 'host' || data.role == 'guest')
+        && isValidDisplayName(data.displayName)
+        && data.count is int
+        && data.count == prev.count
+        && data.ready is bool
+        && data.joinedAt == prev.joinedAt
+        && data.lastSeenAt == request.time;
+    }
+
+    function isRoomHost(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid;
+    }
+
+    function isRoomMember(roomCode) {
+      return isRoomHost(roomCode)
+        || exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid));
+    }
+
+    match /rooms/{roomCode} {
+      // Allow authenticated direct lookup by exact 6-digit code (supports Stage 2 joining)
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+
+      // Disallow listing/scraping all active room codes
+      allow list: if false;
+
+      // Host can create a new room with strict schema, hostUid ownership, and server timestamps.
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoomCreate(incoming(), roomCode);
+
+      // Stage 2: Only one authenticated non-host guest can claim the empty second slot atomically
+      // alongside creating their own guest player doc. Status, hostUid, roomCode, maxPlayers remain immutable.
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoomGuestClaim(incoming(), existing())
+        && !exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid));
+
+      allow delete: if false;
+
+      match /players/{playerUid} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidUid(playerUid)
+          && (playerUid == request.auth.uid || isRoomMember(roomCode));
+
+        // Waiting room listener once caller is host or joined member
+        allow list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isRoomMember(roomCode);
+
+        // Stage 1 host creation OR Stage 2 atomic guest join (max 2 players enforced by room.guestUid lock)
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidUid(playerUid)
+          && playerUid == request.auth.uid
+          && (
+            (
+              isValidHostPlayerCreate(incoming(), playerUid)
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid
+            )
+            ||
+            (
+              isValidGuestPlayerCreate(incoming(), playerUid)
+              && exists(/databases/$(database)/documents/rooms/$(roomCode))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'waiting'
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.maxPlayers == 2
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid != request.auth.uid
+              && (!('guestUid' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                  || get(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == null)
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.guestUid == request.auth.uid
+            )
+          );
+
+        // Players can only update their own displayName, ready, and lastSeenAt fields (never another player)
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidUid(playerUid)
+          && playerUid == request.auth.uid
+          && isValidPlayerUpdate(incoming(), existing(), playerUid)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ready', 'lastSeenAt'])
+          && isRoomMember(roomCode);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

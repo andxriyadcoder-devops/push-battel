@@ -1,10 +1,13 @@
-import { ArrowLeft, Camera, Check, Copy, Loader2 } from 'lucide-react';
+import { ArrowLeft, Camera, Check, CheckCircle2, Copy, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useBattleRoom } from '../hooks/useBattleRoom';
 import { formatRoomCode } from '../utils/roomCode';
 import { BrandMark } from './BrandMark';
 
 interface BattleRoomScreenProps {
   roomCode: string;
+  hostDisplayName?: string;
+  currentUid?: string;
   onBack: () => void;
   onOpenCameraTest?: () => void;
 }
@@ -29,11 +32,19 @@ function copyTextFallback(text: string): boolean {
 
 export function BattleRoomScreen({
   roomCode,
+  hostDisplayName,
+  currentUid,
   onBack,
   onOpenCameraTest,
 }: BattleRoomScreenProps) {
+  const { hostPlayer, guestPlayer, isLoading, error: liveError } = useBattleRoom(roomCode, true);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const resetTimerRef = useRef<number | null>(null);
+
+  const resolvedHostName = hostPlayer?.displayName || hostDisplayName || 'Host';
+  const isCurrentUserHost = Boolean(currentUid && hostPlayer?.uid === currentUid);
+  const isCurrentUserGuest = Boolean(currentUid && guestPlayer?.uid === currentUid);
+  const hasOpponentJoined = Boolean(guestPlayer);
 
   useEffect(() => {
     return () => {
@@ -138,7 +149,7 @@ export function BattleRoomScreen({
               <div className="flex items-center gap-2 text-xs font-medium tracking-[0.02em] text-slate-400">
                 <span>Battle Lobby</span>
                 <span aria-hidden="true">·</span>
-                <span>UI Prototype</span>
+                <span>Live Room</span>
               </div>
 
               <h1
@@ -194,11 +205,18 @@ export function BattleRoomScreen({
               className="my-7 h-px w-full bg-gradient-to-r from-transparent via-slate-700/60 to-transparent sm:my-8"
             />
 
-            {/* Matchup slot preview (honest UI prototype) */}
+            {/* Live Firestore matchup slots */}
             <div className="grid grid-cols-1 items-center gap-4 text-center sm:grid-cols-[1fr_auto_1fr] sm:gap-6">
               <div className="flex flex-col items-center sm:items-start sm:text-left">
-                <span className="text-xs font-medium text-blue-400">Player 1</span>
-                <span className="mt-1 text-base font-semibold text-slate-100">You (Host)</span>
+                <span className="text-xs font-medium text-blue-400">Player 1 · Host</span>
+                <span className="mt-1 text-base font-semibold text-slate-100">
+                  {resolvedHostName}
+                  {isCurrentUserHost && (
+                    <span className="font-bn ml-1.5 text-xs font-medium text-blue-300/90">
+                      (আপনি)
+                    </span>
+                  )}
+                </span>
               </div>
 
               <span className="font-display text-lg font-bold tracking-[0.14em] text-slate-500">
@@ -206,29 +224,66 @@ export function BattleRoomScreen({
               </span>
 
               <div className="flex flex-col items-center sm:items-end sm:text-right">
-                <span className="text-xs font-medium text-red-400/90">Player 2</span>
-                <span className="mt-1 text-base font-medium text-slate-400">Empty Slot</span>
+                <span className="text-xs font-medium text-red-400/90">Player 2 · Guest</span>
+                {guestPlayer ? (
+                  <span className="mt-1 text-base font-semibold text-slate-100">
+                    {guestPlayer.displayName}
+                    {isCurrentUserGuest && (
+                      <span className="font-bn ml-1.5 text-xs font-medium text-red-300/90">
+                        (আপনি)
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="font-bn mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-slate-400">
+                    {isLoading ? 'লোড হচ্ছে...' : 'অপোনেন্টের অপেক্ষায়...'}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* Waiting for Opponent status */}
+            {/* Live room status */}
             <div
               role="status"
               aria-live="polite"
               className="mt-6 flex items-center justify-center gap-2.5 text-sm font-medium text-slate-200 sm:mt-7"
             >
-              <Loader2
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 animate-spin text-blue-400 motion-reduce:animate-none"
-                strokeWidth={2.25}
-              />
-              <span>Waiting for Opponent</span>
+              {hasOpponentJoined ? (
+                <>
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-emerald-400"
+                    strokeWidth={2.25}
+                  />
+                  <span>Opponent Joined</span>
+                </>
+              ) : (
+                <>
+                  <Loader2
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 animate-spin text-blue-400 motion-reduce:animate-none"
+                    strokeWidth={2.25}
+                  />
+                  <span>Waiting for Opponent</span>
+                </>
+              )}
             </div>
 
-            {/* Clear honest prototype notice */}
-            <p className="mt-3 text-center text-xs leading-relaxed text-slate-400/90">
-              Preview only — live multiplayer is not connected yet, so another player cannot join this room.
+            {/* Honest Stage 2 status note */}
+            <p className="font-bn mt-3 text-center text-xs leading-relaxed text-slate-400/90">
+              {hasOpponentJoined
+                ? 'দুজন প্লেয়ারই রুমে যুক্ত হয়েছে। পরবর্তী ধাপে কাউন্টডাউন ও লাইভ স্কোর সিঙ্ক যোগ হবে।'
+                : 'বন্ধুকে রুম কোডটি পাঠাও। সে জয়েন করলেই এখানে সাথে সাথে দেখা যাবে।'}
             </p>
+
+            {liveError && (
+              <p
+                role="alert"
+                className="font-bn mt-3 text-center text-xs font-medium text-red-300"
+              >
+                {liveError}
+              </p>
+            )}
 
             {/* Entry point to the local AI Camera & Pose Detection testing module */}
             {onOpenCameraTest && (

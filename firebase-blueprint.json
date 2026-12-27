@@ -1,0 +1,106 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A PushBattle AI multiplayer battle room keyed by a 6-digit numeric room code.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Unique 6-digit numeric room identifier matching the document ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who created the room.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Optional Firebase Auth UID of the single guest who claimed the second slot.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Current lifecycle status of the room.",
+          "enum": ["waiting", "countdown", "active", "finished"]
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum allowed players in a battle room (currently 2)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was last updated."
+        }
+      },
+      "required": ["roomCode", "hostUid", "status", "maxPlayers", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "A participant record stored under a battle room's players subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the player document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Participant role in the room.",
+          "enum": ["host", "guest"]
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short non-PII player display label.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "count": {
+          "type": "integer",
+          "description": "Accumulated valid push-up repetition count."
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "Whether the player is ready to start the battle."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player joined the room."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the player's latest activity."
+        }
+      },
+      "required": ["uid", "role", "displayName", "count", "ready", "joinedAt", "lastSeenAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "Room" },
+      "description": "Persistent battle room metadata keyed by a unique 6-digit numeric code."
+    },
+    "/rooms/{roomCode}/players/{uid}": {
+      "schema": { "$ref": "RoomPlayer" },
+      "description": "Player membership and score records inside a battle room."
+    }
+  }
+}
